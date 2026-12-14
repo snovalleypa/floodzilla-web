@@ -42,6 +42,16 @@ namespace FloodzillaWeb.Controllers
         }
 
         //
+        // GET: /Account/NotAuthorized
+        [HttpGet]
+        [AllowAnonymous]
+        public IActionResult NotAuthorized(string returnUrl = "/Admin")
+        {
+            ViewData["ReturnUrl"] = returnUrl;
+            return View();
+        }
+
+        //
         // GET: /Account/Login
         [HttpGet]
         [AllowAnonymous]

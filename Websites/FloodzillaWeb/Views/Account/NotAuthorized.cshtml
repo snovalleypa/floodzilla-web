@@ -1,0 +1,14 @@
+@page
+@using System.Collections.Generic
+@using Microsoft.AspNetCore.Http
+@using Microsoft.AspNetCore.Identity
+
+@{
+    Layout = "_AdminLayout";
+}
+
+<h2>Not Authorized</h2>
+
+<partial name="_showMessage" />
+
+This account is not authorized to access this page.  Please <a asp-action="Logout" asp-controller="Account">Log out and try again.</a>

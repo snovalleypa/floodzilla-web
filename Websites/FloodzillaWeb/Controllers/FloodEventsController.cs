@@ -80,7 +80,7 @@ namespace FloodzillaWeb.Controllers
                 {
                     if (!User.IsInRole("Admin") && !_userPermissions.CheckPermission(model.RegionId, GetAspNetUserId(), PermissionOptions.Region))
                     {
-                        return Redirect("~/NotAuthorized");
+                        return Redirect("~/Account/NotAuthorized");
                     }
 
                     foreach (var id in LocationIds)
@@ -134,7 +134,7 @@ namespace FloodzillaWeb.Controllers
 
             if (!User.IsInRole("Admin") && !_userPermissions.CheckPermission(floodEvent.Id, GetAspNetUserId(), PermissionOptions.FloodEvent))
             {
-                return Redirect("~/NotAuthorized");
+                return Redirect("~/Account/NotAuthorized");
             }
 
             //$ TODO: region
@@ -153,12 +153,12 @@ namespace FloodzillaWeb.Controllers
         {
             if (!User.IsInRole("Admin") && !_userPermissions.CheckPermission(model.Id, GetAspNetUserId(), PermissionOptions.FloodEvent))
             {
-                return Redirect("~/NotAuthorized");
+                return Redirect("~/Account/NotAuthorized");
             }
 
             if (!User.IsInRole("Admin") && !_userPermissions.CheckPermission(model.RegionId, GetAspNetUserId(), PermissionOptions.Region))
             {
-                return Redirect("~/NotAuthorized");
+                return Redirect("~/Account/NotAuthorized");
             }
 
             if (ModelState.IsValid)

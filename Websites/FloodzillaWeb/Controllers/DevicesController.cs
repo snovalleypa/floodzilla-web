@@ -198,7 +198,7 @@ namespace FloodzillaWeb.Controllers
 
                             if (!_userPermissions.CheckPermission(device.LocationId ?? 0, GetAspNetUserId(), PermissionOptions.Location))
                             {
-                                return Redirect("~/NotAuthorized");
+                                return Redirect("~/Account/NotAuthorized");
                             }
                         }
                     }
@@ -278,7 +278,7 @@ namespace FloodzillaWeb.Controllers
                 {
                     if (!_userPermissions.CheckPermission(record.LocationId ?? 0, GetAspNetUserId(), PermissionOptions.Location))
                     {
-                        return Redirect("~/NotAuthorized");
+                        return Redirect("~/Account/NotAuthorized");
                     }
                 }
                 var regionId = _applicationCache.GetRegions().SingleOrDefault(e => e.RegionId == record.Location.RegionId).RegionId;
@@ -329,7 +329,7 @@ namespace FloodzillaWeb.Controllers
                         {
                             if (!_userPermissions.CheckPermission(device.LocationId ?? 0, GetAspNetUserId(), PermissionOptions.Location))
                             {
-                                return Redirect("~/NotAuthorized");
+                                return Redirect("~/Account/NotAuthorized");
                             }
                         }
                     }

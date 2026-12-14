@@ -120,7 +120,7 @@ namespace FloodzillaWeb
 
             services.ConfigureApplicationCookie(options =>
             {
-                options.AccessDeniedPath = "/NotAuthorized";
+                options.AccessDeniedPath = "/Account/NotAuthorized";
                 options.LoginPath = "/Account/Login";
             });
         }

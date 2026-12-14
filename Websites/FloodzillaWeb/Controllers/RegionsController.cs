@@ -258,7 +258,7 @@ namespace FloodzillaWeb.Controllers
 
             if (!User.IsInRole("Admin") && !_userPermissions.CheckPermission(regions.RegionId, GetAspNetUserId(), PermissionOptions.Region))
             {
-                return Redirect("~/NotAuthorized");
+                return Redirect("~/Account/NotAuthorized");
             }
 
             SetDropdownList(regions);
@@ -279,7 +279,7 @@ namespace FloodzillaWeb.Controllers
 
             if (!User.IsInRole("Admin") && !_userPermissions.CheckPermission(regions.RegionId, GetAspNetUserId(), PermissionOptions.Region))
             {
-                return Redirect("~/NotAuthorized");
+                return Redirect("~/Account/NotAuthorized");
             }
 
             if (ModelState.IsValid)
@@ -339,7 +339,7 @@ namespace FloodzillaWeb.Controllers
 
             if (!User.IsInRole("Admin") && !_userPermissions.CheckPermission(region.RegionId, GetAspNetUserId(), PermissionOptions.Region))
             {
-                return Redirect("~/NotAuthorized");
+                return Redirect("~/Account/NotAuthorized");
             }
 
             MapMetadata? md = null;
@@ -367,7 +367,7 @@ namespace FloodzillaWeb.Controllers
 
             if (!User.IsInRole("Admin") && !_userPermissions.CheckPermission(id, GetAspNetUserId(), PermissionOptions.Region))
             {
-                return Redirect("~/NotAuthorized");
+                return Redirect("~/Account/NotAuthorized");
             }
 
             if (ModelState.IsValid)
@@ -554,7 +554,7 @@ namespace FloodzillaWeb.Controllers
 
             if (!User.IsInRole("Admin") && !_userPermissions.CheckPermission(region.RegionId, GetAspNetUserId(), PermissionOptions.Region))
             {
-                return Redirect("~/NotAuthorized");
+                return Redirect("~/Account/NotAuthorized");
             }
 
             MapMetadata? md = null;
