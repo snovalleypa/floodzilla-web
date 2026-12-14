@@ -159,7 +159,7 @@ namespace FloodzillaWeb.Controllers
 
             if (!User.IsInRole("Admin") && !_userPermissions.CheckPermission(id, GetAspNetUserId(), PermissionOptions.User))
             {
-                return Redirect("~/NotAuthorized");
+                return Redirect("~/Account/NotAuthorized");
             }
 
             var user = _userManager.Users.Include(e=>e.Roles).SingleOrDefault(e=>e.Id==userinfo.AspNetUserId.ToString());
@@ -184,7 +184,7 @@ namespace FloodzillaWeb.Controllers
         {
             if (!User.IsInRole("Admin") && !_userPermissions.CheckPermission(model.Uid, GetAspNetUserId(), PermissionOptions.User))
             {
-                return Redirect("~/NotAuthorized");
+                return Redirect("~/Account/NotAuthorized");
             }
 
             if (ModelState.IsValid)

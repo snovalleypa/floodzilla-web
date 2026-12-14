@@ -614,7 +614,7 @@ namespace FloodzillaWeb.Controllers
 
             if (!User.IsInRole("Admin") && !_userPermissions.CheckPermission(locations.Id, GetAspNetUserId(), PermissionOptions.Location))
             {
-                return Redirect("~/NotAuthorized");
+                return Redirect("~/Account/NotAuthorized");
             }
 
             SetDropdownList();
@@ -647,13 +647,13 @@ namespace FloodzillaWeb.Controllers
             // Checking for location restriction for user.
             if (!User.IsInRole("Admin") && !_userPermissions.CheckPermission(locations.Id, GetAspNetUserId(), PermissionOptions.Location))
             {
-                return Redirect("~/NotAuthorized");
+                return Redirect("~/Account/NotAuthorized");
             }
 
             // Checking for region restriction for user.
             if (!User.IsInRole("Admin") && !_userPermissions.CheckPermission(locations.RegionId, GetAspNetUserId(), PermissionOptions.Region))
             {
-                return Redirect("~/NotAuthorized");
+                return Redirect("~/Account/NotAuthorized");
             }
 
             if (CheckRankExist(locations.RegionId, locations.Id, locations.Rank))

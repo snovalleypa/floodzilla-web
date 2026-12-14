@@ -42,7 +42,7 @@ namespace FzCommon.Processors
             }
             for (int batchesSoFar = 0; batchesSoFar < this.m_batchCount; batchesSoFar++)
             {
-                Console.Write("Starting batch {0} of {1}...", batchesSoFar + 1, this.m_batchCount);
+                Console.Write("Starting batch {0} of {1} ({2} readings remaining)...", batchesSoFar + 1, this.m_batchCount, status.RemainingReadingIds.Count);
                 List<int> readingsForThisBatch = [];
                 for (int i = 0; i < status.RemainingReadingIds.Count && i < this.m_batchSize; i++)
                 {

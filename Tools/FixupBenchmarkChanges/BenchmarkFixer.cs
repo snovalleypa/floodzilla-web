@@ -10,7 +10,7 @@ namespace FixupBenchmarkChanges
     public class BenchmarkFixer(SensorLocationBase location, string cachePath, string logPath) : BulkReadingUpdater(location, "BenchmarkFixer", cachePath, logPath, BATCH_SIZE, BATCH_COUNT)
     {
         const int BATCH_SIZE = 100;
-        const int BATCH_COUNT = 50;
+        const int BATCH_COUNT = 5000;
 
         // Ad-hoc query, since this is a specialized thing and I don't want to bother with a sproc
         const string INTIALIZE_QUERY =
