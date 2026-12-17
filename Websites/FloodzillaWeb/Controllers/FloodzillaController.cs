@@ -29,7 +29,7 @@ namespace FloodzillaWeb.Controllers
         public FloodzillaController(FloodzillaContext context, IMemoryCache memoryCache, UserPermissions userPermissions, UserManager<ApplicationUser> userManager)
                 : this(context, memoryCache, userPermissions)
         {
-             _userManager = userManager;
+            _userManager = userManager;
         }
         public FloodzillaController(FloodzillaContext context, IMemoryCache memoryCache, UserPermissions userPermissions, IWebHostEnvironment env)
                 : this(context, memoryCache, userPermissions)
@@ -72,6 +72,24 @@ namespace FloodzillaWeb.Controllers
         protected string GetUserEmail()
         {
             return SecurityHelper.GetFloodzillaUserEmail(User, _applicationCache);
+        }
+
+        [NonAction]
+        protected string RemoteAddress()
+        {
+            if (HttpContext == null)
+            {
+                return "n/a";
+            }
+            if (HttpContext.Connection == null)
+            {
+                return "n/a";
+            }
+            if (HttpContext.Connection.RemoteIpAddress == null)
+            {
+                return "n/a";
+            }
+            return HttpContext.Connection.RemoteIpAddress.ToString();
         }
 
         protected static IActionResult SuccessResult(object o)

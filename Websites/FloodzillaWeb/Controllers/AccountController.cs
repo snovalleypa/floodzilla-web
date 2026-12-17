@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Data.SqlClient;
-using Newtonsoft.Json;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 
@@ -15,31 +14,19 @@ using FloodzillaWeb.Models.FzModels;
 using FloodzillaWeb.Services;
 using FloodzillaWeb.ViewModels.Account;
 using FzCommon;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 namespace FloodzillaWeb.Controllers
 {
     [Authorize]
-    public class AccountController : Controller
+    public class AccountController(
+        FloodzillaContext context,
+        IMemoryCache memoryCache,
+        UserPermissions userPermissions,
+        UserManager<ApplicationUser> userManager,
+        SignInManager<ApplicationUser> signInManager) : FloodzillaController(context, memoryCache, userPermissions, userManager)
     {
-        private readonly FloodzillaContext _context;
-        private readonly ApplicationCache _applicationCache;
-        private readonly UserManager<ApplicationUser> _userManager;
-        private readonly SignInManager<ApplicationUser> _signInManager;
-        private readonly RoleManager<IdentityRole> _roleManager;
-
-        public AccountController(
-            FloodzillaContext context,
-            IMemoryCache memoryCache,
-            UserManager<ApplicationUser> userManager,
-            SignInManager<ApplicationUser> signInManager,
-            ILoggerFactory loggerFactory, RoleManager<IdentityRole> roleManager)
-        {
-            _context = context;
-            _applicationCache = new ApplicationCache(_context, memoryCache);
-            _userManager = userManager;
-            _signInManager = signInManager;
-            _roleManager = roleManager;
-        }
+        private readonly SignInManager<ApplicationUser> _signInManager = signInManager;
 
         //
         // GET: /Account/NotAuthorized
@@ -62,7 +49,7 @@ namespace FloodzillaWeb.Controllers
             return View();
         }
 
-        //
+        // ADMIN TOOL ONLY
         // POST: /Account/Login
         [HttpPost]
         [AllowAnonymous]
@@ -78,6 +65,7 @@ namespace FloodzillaWeb.Controllers
                 if (!grc.Success)
                 {
                     TempData["error"] = "Captcha not verified. Please try again.";
+                    await AuthenticationLog.LogAuthenticationEvent("AdminLogin:CaptchaNotVerified", "CaptchaFailure", RemoteAddress(), model.Email);
                     return View(model);
                 }
 
@@ -86,19 +74,22 @@ namespace FloodzillaWeb.Controllers
                 var result = await _signInManager.PasswordSignInAsync(model.Email, model.Password, model.RememberMe, lockoutOnFailure: false);
                 if (result.Succeeded)
                 {
+                    await AuthenticationLog.LogAuthenticationEvent("AdminLogin:Success", "Success", RemoteAddress(), model.Email);
                     return Redirect(returnUrl);
                 }
                 if (result.RequiresTwoFactor)
                 {
                     //$ TODO: Two Factor auth?
-//$                    return RedirectToAction(nameof(SendCode), new { ReturnUrl = returnUrl, RememberMe = model.RememberMe });
+                    //$                    return RedirectToAction(nameof(SendCode), new { ReturnUrl = returnUrl, RememberMe = model.RememberMe });
                 }
                 if (result.IsLockedOut)
                 {
+                    await AuthenticationLog.LogAuthenticationEvent("AdminLogin:Failure", "LockedOut", RemoteAddress(), model.Email);
                     return View("Lockout");
                 }
                 else
                 {
+                    await AuthenticationLog.LogAuthenticationEvent("AdminLogin:Failure", "Failure", RemoteAddress(), model.Email);
                     ModelState.AddModelError(string.Empty, "Invalid login attempt.");
                     return View(model);
                 }
@@ -128,16 +119,19 @@ namespace FloodzillaWeb.Controllers
                 {
                     TempData["error"] = "Captcha not verified. Please try again.";
                     ViewBag.GoogleCaptchaSiteKey = FzConfig.Config[FzConfig.Keys.GoogleCaptchaSiteKey];
+                    await AuthenticationLog.LogAuthenticationEvent("AdminCreateAccount:CaptchaNotVerified", "CaptchaFailure", RemoteAddress(), vm.Email);
                     return View(vm);
                 }
 
                 CreateUserResult cur = await this.CreateUserAsync(vm.Email, vm.Password, vm.FirstName, vm.LastName, null, false);
                 if (cur.Succeeded)
                 {
+                    await AuthenticationLog.LogAuthenticationEvent("AdminCreateAccount:Success", "Success", RemoteAddress(), vm.Email, cur.NewUser.Id);
                     return View("GuestAccountSuccess");
                 }
                 else
                 {
+                    await AuthenticationLog.LogAuthenticationEvent("AdminCreateAccount:Failure", "Failure", RemoteAddress(), vm.Email);
                     ModelState.AddModelError(string.Empty, "An error occurred when creating this user.");
                 }
 
@@ -152,6 +146,7 @@ namespace FloodzillaWeb.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> LogOff()
         {
+            await AuthenticationLog.LogAuthenticationEvent("AdminLogOff:Success", "Success", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
             await _signInManager.SignOutAsync();
             return Redirect("/Admin");
         }
@@ -161,6 +156,7 @@ namespace FloodzillaWeb.Controllers
         [HttpGet]
         public async Task<IActionResult> Logout()
         {
+            await AuthenticationLog.LogAuthenticationEvent("AdminLogout:Success", "Success", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
             await _signInManager.SignOutAsync();
             return Redirect("/Admin");
         }
@@ -190,6 +186,7 @@ namespace FloodzillaWeb.Controllers
                 {
                     TempData["error"] = "Captcha not verified. Please try again.";
                     ViewBag.GoogleCaptchaSiteKey = FzConfig.Config[FzConfig.Keys.GoogleCaptchaSiteKey];
+                    await AuthenticationLog.LogAuthenticationEvent("ForgotPassword:CaptchaNotVerified", "CaptchaFailure", RemoteAddress(), model.Email);
                     return View(model);
                 }
 
@@ -197,6 +194,7 @@ namespace FloodzillaWeb.Controllers
                 if (user == null)
                 {
                     // Don't reveal that the user does not exist or is not confirmed
+                    await AuthenticationLog.LogAuthenticationEvent("ForgotPassword:InvalidEmail", "InvalidEmail", RemoteAddress(), model.Email);
                     return View("ForgotPasswordConfirmation");
                 }
 
@@ -217,6 +215,7 @@ namespace FloodzillaWeb.Controllers
                                                        rpm,
                                                        FzConfig.Config[FzConfig.Keys.EmailFromAddress],
                                                        model.Email);
+                await AuthenticationLog.LogAuthenticationEvent("ForgotPassword:EmailSent", "EmailSent", RemoteAddress(), model.Email);
                 return View("ForgotPasswordConfirmation");
             }
 
@@ -257,13 +256,16 @@ namespace FloodzillaWeb.Controllers
             if (user == null)
             {
                 // Don't reveal that the user does not exist
+                await AuthenticationLog.LogAuthenticationEvent("ResetPassword:InvalidEmail", "InvalidEmail", RemoteAddress(), model.Email);
                 return RedirectToAction(nameof(AccountController.ResetPasswordConfirmation), "Account");
             }
             var result = await _userManager.ResetPasswordAsync(user, model.Code, model.Password);
             if (result.Succeeded)
             {
+                await AuthenticationLog.LogAuthenticationEvent("ResetPassword:Success", "Success", RemoteAddress(), model.Email);
                 return RedirectToAction(nameof(AccountController.ResetPasswordConfirmation), "Account");
             }
+            await AuthenticationLog.LogAuthenticationEvent("ResetPassword:Failure", "Failure", RemoteAddress(), model.Email);
             AddErrors(result);
             return View();
         }
@@ -367,19 +369,25 @@ namespace FloodzillaWeb.Controllers
                     GoogleReCaptcha grc = GoogleReCaptcha.GetResponse(FzConfig.Config[FzConfig.Keys.GoogleInvisibleCaptchaSecretKey], model.CaptchaToken);
                     if (grc == null || !grc.Success)
                     {
+                        await AuthenticationLog.LogAuthenticationEvent("Authenticate:CaptchaNotVerified", "CaptchaFailure", RemoteAddress(), model.Username);
                         return Unauthorized("Captcha not verified. Please try again.");
                     }
                 }
-
-                var result = await _signInManager.PasswordSignInAsync(model.Username, model.Password, true, lockoutOnFailure: false);
+                ApplicationUser? user = await _userManager.FindByNameAsync(model.Username);
+                if (user == null)
+                {
+                    await AuthenticationLog.LogAuthenticationEvent("Authenticate:Failure", "BadUsername", RemoteAddress(), model.Username);
+                    return Unauthorized("The username or password was incorrect.");
+                }
+                var result = await _signInManager.CheckPasswordSignInAsync(user, model.Password, false);
                 if (!result.Succeeded)
                 {
+                    await AuthenticationLog.LogAuthenticationEvent("Authenticate:Failure", "BadPassword", RemoteAddress(), model.Username);
                     return Unauthorized("The username or password was incorrect.");
                 }
 
-                ApplicationUser user = await _userManager.FindByNameAsync(model.Username);
-
                 SessionAuthInfo sai = await JwtManager.CreateSessionAuthInfo(_userManager, _context, user, model.RememberMe, null);
+                await AuthenticationLog.LogAuthenticationEvent("Authenticate:Success", "Success", RemoteAddress(), model.Username, user.Id);
                 return Ok(sai);
             }
             catch
@@ -412,6 +420,7 @@ namespace FloodzillaWeb.Controllers
                     GoogleReCaptcha grc = GoogleReCaptcha.GetResponse(FzConfig.Config[FzConfig.Keys.GoogleInvisibleCaptchaSecretKey], model.CaptchaToken);
                     if (grc == null || !grc.Success)
                     {
+                        await AuthenticationLog.LogAuthenticationEvent("CreateAccount:CaptchaNotVerified", "CaptchaFailure", RemoteAddress(), model.Username);
                         return Unauthorized("Captcha not verified. Please try again.");
                     }
                 }
@@ -421,16 +430,18 @@ namespace FloodzillaWeb.Controllers
                 {
                     if (cur.UserExists)
                     {
+                        await AuthenticationLog.LogAuthenticationEvent("CreateAccount:UserExists", "UserExists", RemoteAddress(), model.Username);
                         return Conflict();
                     }
                 }
 
                 SessionAuthInfo sai = await JwtManager.CreateSessionAuthInfo(_userManager, _context, cur.NewUser, model.RememberMe, null);
+                await AuthenticationLog.LogAuthenticationEvent("CreateAccount:Success", "Success", RemoteAddress(), model.Username);
                 return Ok(sai);
             }
-            catch
+            catch (Exception e)
             {
-                //$ TODO: Log this exception somewhere?
+                await AuthenticationLog.LogAuthenticationEvent("CreateAccount:Exception", "Exception", RemoteAddress(), model.Username, null, e.ToString());
                 return BadRequest("An error occurred while processing this request.");
             }
         }
@@ -454,6 +465,7 @@ namespace FloodzillaWeb.Controllers
                     GoogleReCaptcha grc = GoogleReCaptcha.GetResponse(FzConfig.Config[FzConfig.Keys.GoogleInvisibleCaptchaSecretKey], model.CaptchaToken);
                     if (grc == null || !grc.Success)
                     {
+                        await AuthenticationLog.LogAuthenticationEvent("APIForgotPassword:CaptchaNotVerified", "CaptchaFailure", RemoteAddress(), model.Email);
                         return Unauthorized("Captcha not verified. Please try again.");
                     }
                 }
@@ -462,6 +474,7 @@ namespace FloodzillaWeb.Controllers
                 if (user == null)
                 {
                     // Don't reveal that the user does not exist or is not confirmed
+                    await AuthenticationLog.LogAuthenticationEvent("APIForgotPassword:InvalidEmail", "InvalidEmail", RemoteAddress(), model.Email);
                     return Ok(new { success = true });
                 }
 
@@ -487,6 +500,7 @@ namespace FloodzillaWeb.Controllers
                                                        rpm,
                                                        FzConfig.Config[FzConfig.Keys.EmailFromAddress],
                                                        model.Email);
+                await AuthenticationLog.LogAuthenticationEvent("APIForgotPassword:EmailSent", "EmailSent", RemoteAddress(), model.Email);
                 return Ok(new { success = true });
             }
             catch
@@ -521,18 +535,21 @@ namespace FloodzillaWeb.Controllers
                     var result = await _userManager.ChangePasswordAsync(user, model.OldPassword, model.NewPassword);
                     if (result.Succeeded)
                     {
+                        await AuthenticationLog.LogAuthenticationEvent("APISetPassword:Success", "Success", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                         return Ok(new { Success = true });
                     }
                     else if (result.Errors.Any(e => e.Code == "PasswordMismatch"))
                     {
+                        await AuthenticationLog.LogAuthenticationEvent("APISetPassword:Failure", "BadPassword", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                         return Unauthorized("The username or password was incorrect.");
                     }
                 }
+                await AuthenticationLog.LogAuthenticationEvent("APISetPassword:Failure", "Error", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                 return BadRequest("An error occurred while processing this request.");
             }
-            catch
+            catch (Exception e)
             {
-                //$ TODO: Log this exception somewhere?
+                await AuthenticationLog.LogAuthenticationEvent("APISetPassword:Failure", "Exception", RemoteAddress(), GetUserEmail(), GetAspNetUserId(), e.ToString());
                 return BadRequest("An error occurred while processing this request.");
             }
         }
@@ -551,19 +568,22 @@ namespace FloodzillaWeb.Controllers
                     if (result.Succeeded)
                     {
                         //$ TODO: RememberMe?
+                        await AuthenticationLog.LogAuthenticationEvent("APICreatePassword:Success", "Success", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                         SessionAuthInfo sai = await JwtManager.CreateSessionAuthInfo(_userManager, _context, user, false, null);
                         return Ok(sai);
                     }
                     else if (result.Errors.Any(e => e.Code == "UserAlreadyHasPassword"))
                     {
+                        await AuthenticationLog.LogAuthenticationEvent("APICreatePassword:Failure", "UserAlreadyHasPassword", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                         return Conflict();
                     }
                 }
+                await AuthenticationLog.LogAuthenticationEvent("APICreatePassword:Failure", "Error", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                 return BadRequest("An error occurred while processing this request.");
             }
-            catch
+            catch (Exception e)
             {
-                //$ TODO: Log this exception somewhere?
+                await AuthenticationLog.LogAuthenticationEvent("APICreatePassword:Failure", "Exception", RemoteAddress(), GetUserEmail(), GetAspNetUserId(), e.ToString());
                 return BadRequest("An error occurred while processing this request.");
             }
         }
@@ -581,14 +601,16 @@ namespace FloodzillaWeb.Controllers
                     var result = await _userManager.ResetPasswordAsync(user, model.Code, model.NewPassword);
                     if (result.Succeeded)
                     {
+                        await AuthenticationLog.LogAuthenticationEvent("APIResetPassword:Success", "Success", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                         return Ok(new { Success = true });
                     }
                 }
+                await AuthenticationLog.LogAuthenticationEvent("APIResetPassword:Success", "Error", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                 return BadRequest("An error occurred while processing this request.");
             }
-            catch
+            catch (Exception e)
             {
-                //$ TODO: Log this exception somewhere?
+                await AuthenticationLog.LogAuthenticationEvent("APIResetPassword:Success", "Error", RemoteAddress(), GetUserEmail(), GetAspNetUserId(), e.ToString());
                 return BadRequest("An error occurred while processing this request.");
             }
         }
@@ -602,7 +624,6 @@ namespace FloodzillaWeb.Controllers
                 ApplicationUser aspUser = await SecurityHelper.GetApplicationUser(User, _userManager);
                 if (aspUser != null)
                 {
-
                     await _signInManager.SignOutAsync();
 
                     using SqlConnection sqlcn = new SqlConnection(FzConfig.Config[FzConfig.Keys.SqlConnectionString]);
@@ -611,13 +632,15 @@ namespace FloodzillaWeb.Controllers
                     await SlackClient.SendFullUserDeletionRequest(aspUser.Email, user.Id, aspUser.Id);
                     await UserBase.FullyDeleteUser(sqlcn, user.Id, aspUser.Id);
 
+                    await AuthenticationLog.LogAuthenticationEvent("FullyDeleteUser:Success", "Success", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                     return Ok(new { success = true });
                 }
+                await AuthenticationLog.LogAuthenticationEvent("FullyDeleteUser:Failure", "InvalidUser", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                 return BadRequest("An error occurred while processing this request.");
             }
-            catch
+            catch (Exception e)
             {
-                //$ TODO: Log this exception somewhere?
+                await AuthenticationLog.LogAuthenticationEvent("FullyDeleteUser:Failure", "Exception", RemoteAddress(), GetUserEmail(), GetAspNetUserId(), e.ToString());
                 return BadRequest("An error occurred while processing this request.");
             }
         }
@@ -712,13 +735,15 @@ namespace FloodzillaWeb.Controllers
                                                            vem,
                                                            FzConfig.Config[FzConfig.Keys.EmailFromAddress],
                                                            user.UserName);
+                    await AuthenticationLog.LogAuthenticationEvent("SendVerificationEmail:Success", "Success", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                     return Ok(new { success = true });
                 }
+                await AuthenticationLog.LogAuthenticationEvent("SendVerificationEmail:Failure", "Error", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                 return BadRequest("An error occurred while processing this request.");
             }
-            catch
+            catch (Exception e)
             {
-                //$ TODO: Log this exception somewhere?
+                await AuthenticationLog.LogAuthenticationEvent("SendVerificationEmail:Failure", "Exception", RemoteAddress(), GetUserEmail(), GetAspNetUserId(), e.ToString());
                 return BadRequest("An error occurred while processing this request.");
             }
         }
@@ -735,18 +760,21 @@ namespace FloodzillaWeb.Controllers
                     IdentityResult res = await _userManager.ConfirmEmailAsync(user, token);
                     if (res.Succeeded)
                     {
+                        await AuthenticationLog.LogAuthenticationEvent("VerifyEmail:Success", "Success", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                         return Ok(new { success = true });
                     }
                     else
                     {
+                        await AuthenticationLog.LogAuthenticationEvent("VerifyEmail:Failure", "NotValidated", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                         return BadRequest(res.Errors.First().Description);
                     }
                 }
+                await AuthenticationLog.LogAuthenticationEvent("VerifyEmail:Failure", "Error", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                 return BadRequest("An error occurred while processing this request.");
             }
-            catch
+            catch (Exception e)
             {
-                //$ TODO: Log this exception somewhere?
+                await AuthenticationLog.LogAuthenticationEvent("VerifyEmail:Failure", "Exception", RemoteAddress(), GetUserEmail(), GetAspNetUserId(), e.ToString());
                 return BadRequest("An error occurred while processing this request.");
             }
         }
@@ -775,19 +803,23 @@ namespace FloodzillaWeb.Controllers
                     switch (result)
                     {
                         case SmsSendResult.Success:
+                            await AuthenticationLog.LogAuthenticationEvent("SendPhoneVerificationSms:Success", "Success", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                             return Ok(new { success = true });
                         case SmsSendResult.InvalidNumber:
+                            await AuthenticationLog.LogAuthenticationEvent("SendPhoneVerificationSms:Failure", "InvalidPhone", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                             return BadRequest("Invalid Phone Number.");
                         case SmsSendResult.Failure:
                         case SmsSendResult.NotSending:
+                            await AuthenticationLog.LogAuthenticationEvent("SendPhoneVerificationSms:Failure", "Error", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                             return StatusCode(500, "An error occurred while processing this request.");
                     }
                 }
+                await AuthenticationLog.LogAuthenticationEvent("SendPhoneVerificationSms:Failure", "Error", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                 return StatusCode(500, "An error occurred while processing this request.");
             }
-            catch
+            catch (Exception e)
             {
-                //$ TODO: Log this exception somewhere?
+                await AuthenticationLog.LogAuthenticationEvent("SendPhoneVerificationSms:Failure", "Exception", RemoteAddress(), GetUserEmail(), GetAspNetUserId(), e.ToString());
                 return StatusCode(500, "An error occurred while processing this request.");
             }
         }
@@ -810,18 +842,21 @@ namespace FloodzillaWeb.Controllers
                     IdentityResult res = await _userManager.ChangePhoneNumberAsync(user, model.Phone, model.Code);
                     if (res.Succeeded)
                     {
+                        await AuthenticationLog.LogAuthenticationEvent("VerifyPhone:Success", "Success", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                         return Ok(new { success = true });
                     }
                     else
                     {
+                        await AuthenticationLog.LogAuthenticationEvent("VerifyPhone:Failure", res.Errors.First().Description, RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                         return BadRequest(res.Errors.First().Description);
                     }
                 }
+                await AuthenticationLog.LogAuthenticationEvent("VerifyPhone:Failure", "Error", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                 return BadRequest("An error occurred while processing this request.");
             }
-            catch
+            catch (Exception e)
             {
-                //$ TODO: Log this exception somewhere?
+                await AuthenticationLog.LogAuthenticationEvent("VerifyPhone:Failure", "Exception", RemoteAddress(), GetUserEmail(), GetAspNetUserId(), e.ToString());
                 return BadRequest("An error occurred while processing this request.");
             }
         }
@@ -838,13 +873,15 @@ namespace FloodzillaWeb.Controllers
                     bool rememberMe = JwtManager.GetRememberMeClaim(User.Claims);
                     string loginProvider = JwtManager.GetLoginProviderClaim(User.Claims);
                     SessionAuthInfo sai = await JwtManager.CreateSessionAuthInfo(_userManager, _context, user, rememberMe, loginProvider);
+                    await AuthenticationLog.LogAuthenticationEvent("Reauthenticate:Success", "Success", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                     return Ok(sai);
                 }
+                await AuthenticationLog.LogAuthenticationEvent("Reauthenticate:Failure", "Error", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
                 return BadRequest("An error occurred while processing this request.");
             }
-            catch
+            catch (Exception e)
             {
-                //$ TODO: Log this exception somewhere?
+                await AuthenticationLog.LogAuthenticationEvent("Reauthenticate:Failure", "Error", RemoteAddress(), GetUserEmail(), GetAspNetUserId(), e.ToString());
                 return BadRequest("An error occurred while processing this request.");
             }
         }
@@ -911,50 +948,28 @@ namespace FloodzillaWeb.Controllers
         {
             try
             {
-                JwtSecurityToken jwt = new JwtSecurityToken(idToken);
+                OpenIdConnectConfiguration config = await FloodzillaWeb.Startup.GoogleAuthProvider.GetConfigurationAsync();
+                return await DoOAuthAuthentication(Constants.GoogleLoginProviderName,
+                                                   idToken,
+                                                   null,
+                                                   null, 
+                                                   JwtRegisteredClaimNames.GivenName, 
+                                                   JwtRegisteredClaimNames.FamilyName, 
+                                                   config);
 
-                string email = GetJwtClaim(jwt, JwtRegisteredClaimNames.Email);
-                string firstName = GetJwtClaim(jwt, JwtRegisteredClaimNames.GivenName);
-                string lastName = GetJwtClaim(jwt, JwtRegisteredClaimNames.FamilyName);
-                string googleUserId = GetJwtClaim(jwt, JwtRegisteredClaimNames.Sub);
-
-                if (!String.IsNullOrEmpty(email))
-                {
-                    ApplicationUser user = await _userManager.FindByNameAsync(email);
-                    if (user == null)
-                    {
-                        CreateUserResult cur = await this.CreateUserAsync(email, null, firstName, lastName, null, true);
-                        if (cur.Succeeded)
-                        {
-                            user = cur.NewUser;
-
-                            // Associate the new user with the Google userid.
-                            UserLoginInfo uli = new UserLoginInfo(Constants.GoogleLoginProviderName,
-                                                                  googleUserId,
-                                                                  email);
-                            await _userManager.AddLoginAsync(user, uli);
-                        }
-                    }
-                    if (user != null)
-                    {
-                        SessionAuthInfo sai = await JwtManager.CreateSessionAuthInfo(_userManager, _context, user, true, Constants.GoogleLoginProviderName);
-                        return Ok(sai);
-                    }
-                }
-                return BadRequest("An error occurred while processing this request.");
             }
-            catch
+            catch (Exception e)
             {
-                //$ TODO: Log this exception somewhere?
+                await AuthenticationLog.LogAuthenticationEvent("AuthenticateWithGoogle:Failure", "Exception", RemoteAddress(), null, null, e.ToString());
                 return BadRequest("An error occurred while processing this request.");
             }
         }
 
         public class AuthenticateWithAppleModel
         {
-            public string FirstName { get; set; }
-            public string LastName { get; set; }
-            public string IdToken { get; set; }
+            public string? FirstName { get; set; }
+            public string? LastName { get; set; }
+            public string? IdToken { get; set; }
         }
         [HttpPost]
         [AllowAnonymous]
@@ -962,124 +977,140 @@ namespace FloodzillaWeb.Controllers
         {
             try
             {
-                // We're not getting name information from Apple login.  For now this is a fallback,
-                // and we'll continue to investigate.
-                string firstName = model.FirstName;
+                if (model.IdToken == null)
+                {
+                    await AuthenticationLog.LogAuthenticationEvent("AuthenticateWithApple:Failure", "MissingToken", RemoteAddress());
+                    return BadRequest("An error occurred while processing this request.");
+                }
+
+                // Apple authentication doesn't give the client firstname/lastname on any login attempts after
+                // the first.  Generally this is probably fine for us, because we only want this info on the
+                // first login, when we create the Floodzilla user for the Apple user.  However, we should
+                // have fallbacks just in case...
+                string? firstName = model.FirstName;
                 if (String.IsNullOrWhiteSpace(firstName))
                 {
                     firstName = "Apple";
                 }
-                string lastName = model.LastName;
+                string? lastName = model.LastName;
                 if (String.IsNullOrWhiteSpace(lastName))
                 {
                     lastName = "User";
                 }
 
-                JwtSecurityToken jwt = new JwtSecurityToken(model.IdToken);
-
-                string email = GetJwtClaim(jwt, JwtRegisteredClaimNames.Email);
-                string appleUserId = GetJwtClaim(jwt, JwtRegisteredClaimNames.Sub);
-
-                if (!String.IsNullOrEmpty(email))
-                {
-                    ApplicationUser user = await _userManager.FindByNameAsync(email);
-                    if (user == null)
-                    {
-                        CreateUserResult cur = await this.CreateUserAsync(email, null, firstName, lastName, null, true);
-                        if (cur.Succeeded)
-                        {
-                            user = cur.NewUser;
-
-                            // Associate the new user with the Apple userid.
-                            UserLoginInfo uli = new UserLoginInfo(Constants.AppleLoginProviderName,
-                                                                  appleUserId,
-                                                                  email);
-                            await _userManager.AddLoginAsync(user, uli);
-                        }
-                    }
-                    if (user != null)
-                    {
-                        SessionAuthInfo sai = await JwtManager.CreateSessionAuthInfo(_userManager, _context, user, true, Constants.AppleLoginProviderName);
-                        return Ok(sai);
-                    }
-                }
-                return BadRequest("An error occurred while processing this request.");
+                OpenIdConnectConfiguration config = await FloodzillaWeb.Startup.AppleAuthProvider.GetConfigurationAsync();
+                return await DoOAuthAuthentication(Constants.AppleLoginProviderName, model.IdToken, firstName, lastName, null, null, config);
             }
             catch (Exception e)
             {
                 ErrorManager.ReportException(ErrorSeverity.Major, "AuthenticateWithApple", e);
 
-                //$ TODO: Log this exception somewhere?
+                await AuthenticationLog.LogAuthenticationEvent("AuthenticateWithApple:Failure", "Error", RemoteAddress(), null, null, e.ToString());
                 return BadRequest("An error occurred while processing this request.");
             }
         }
 
-        public class FacebookAuthModel
+        [NonAction]
+        private async Task<IActionResult> DoOAuthAuthentication(string providerName,
+                                                                string token,
+                                                                string? providedFirstName,
+                                                                string? providedLastName,
+                                                                string? firstNameClaim,
+                                                                string? lastNameClaim,
+                                                                OpenIdConnectConfiguration config)
         {
-            public string UserId { get; set; }
-            public string Token { get; set; }
-        }
-        [HttpPost]
-        [AllowAnonymous]
-        public async Task<IActionResult> AuthenticateWithFacebook([FromBody] FacebookAuthModel model)
-        {
-            try
+            string authLogFailureTag = "DoOAuthAuthentication-" + providerName + ":Failure";
+            string authLogSuccessTag = "DoOAuthAuthentication-" + providerName + ":Success";
+            ClaimsPrincipal? claims = await JwtManager.ValidateOidcToken(token, config);
+            if (claims == null)
             {
-                string url = String.Format(FzConfig.Config[FzConfig.Keys.FacebookUserQueryEndpointFormat],
-                                           model.UserId,
-                                           model.Token);
-                HttpClient client = new HttpClient();
-                HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, url);
-                HttpResponseMessage response = await client.SendAsync(request);
-                if (response.IsSuccessStatusCode)
+                // This shouldn't really happen; ValidateOidcToken should throw...
+                await AuthenticationLog.LogAuthenticationEvent(authLogFailureTag, "TokenError", RemoteAddress());
+                return BadRequest("An error occurred while processing this request.");
+            }
+            string? firstName = providedFirstName;
+            string? lastName = providedLastName;
+            if (firstNameClaim != null)
+            {
+                firstName = GetJwtClaim(claims, firstNameClaim);
+            }
+            if (lastNameClaim != null)
+            {
+                lastName = GetJwtClaim(claims, lastNameClaim);
+            }
+
+            // Provide fallbacks just in case...
+            if (firstName == null)
+            {
+                firstName = "Anonymous";
+            }
+            if (lastName == null)
+            {
+                lastName = "User";
+            }
+
+            string? email = GetJwtClaim(claims, JwtRegisteredClaimNames.Email);
+            string? providerUserId = GetJwtClaim(claims, JwtRegisteredClaimNames.Sub);
+            string? emailVerifiedClaim = GetJwtClaim(claims, JwtRegisteredClaimNames.EmailVerified);
+            bool emailVerified = (emailVerifiedClaim ?? "false").Equals("true", StringComparison.InvariantCultureIgnoreCase);
+
+            if (!String.IsNullOrEmpty(email) && !String.IsNullOrEmpty(providerUserId))
+            {
+                ApplicationUser? user = await _userManager.FindByLoginAsync(providerName, providerUserId);
+                if (user == null)
                 {
-                    Dictionary<string, string> payload = JsonConvert.DeserializeObject<Dictionary<string, string>>(await response.Content.ReadAsStringAsync());
-                    if (!payload.ContainsKey("email"))
+                    CreateUserResult cur = await this.CreateUserAsync(email, null, firstName, lastName, null, emailVerified);
+                    if (cur.Succeeded)
                     {
-                        // Apparently Facebook accounts aren't required to have an email address;
-                        // if this happens, we have to punt.
-                        return BadRequest("There is no email address associated with this account.  Please choose another account.");
-                    }
-                    string email = payload["email"];
+                        user = cur.NewUser;
 
-                    // If these aren't in the response, we'll just fail out and throw;
-                    // if necessary we can try to fake them from 'name' and/or email...
-                    string firstName = payload["first_name"];
-                    string lastName = payload["last_name"];
-
-                    ApplicationUser user = await _userManager.FindByNameAsync(email);
-                    if (user == null)
-                    {
-                        CreateUserResult cur = await this.CreateUserAsync(email, null, firstName, lastName, null, true);
-                        if (cur.Succeeded)
-                        {
-                            user = cur.NewUser;
-
-                            // Associate the new user with the Facebook userid.
-                            UserLoginInfo uli = new UserLoginInfo(Constants.FacebookLoginProviderName,
-                                                                  model.UserId,
-                                                                  email);
-                            await _userManager.AddLoginAsync(user, uli);
-                        }
-                    }
-                    if (user != null)
-                    {
-                        SessionAuthInfo sai = await JwtManager.CreateSessionAuthInfo(_userManager, _context, user, true, Constants.FacebookLoginProviderName);
-                        return Ok(sai);
+                        // Associate the new user with the Apple userid.
+                        UserLoginInfo uli = new(providerName,
+                                                providerUserId,
+                                                email);
+                        await _userManager.AddLoginAsync(user, uli);
+                        await AuthenticationLog.LogAuthenticationEvent(authLogSuccessTag, "CreatedAccount", RemoteAddress(), email, user.Id);
                     }
                 }
-                return BadRequest("An error occurred while processing this request.");
+                if (user != null)
+                {
+                    if (emailVerified && !string.IsNullOrEmpty(email))
+                    {
+                        // The email address has been updated -- we should update our records to match.
+                        if (!email.Equals(user.Email, StringComparison.InvariantCultureIgnoreCase))
+                        {
+                            var result = await _userManager.SetEmailAsync(user, email);
+                            if (result.Succeeded)
+                            {
+                                var confToken = await _userManager.GenerateEmailConfirmationTokenAsync(user);
+                                var confirmResult = await _userManager.ConfirmEmailAsync(user, confToken);
+                                await _userManager.SetUserNameAsync(user, email);
+                            }
+                            await AuthenticationLog.LogAuthenticationEvent(authLogSuccessTag, "UpdatedEmail", RemoteAddress(), email, user.Id);
+                        }
+                    }
+                    SessionAuthInfo sai = await JwtManager.CreateSessionAuthInfo(_userManager, _context, user, true, providerName);
+                    await AuthenticationLog.LogAuthenticationEvent(authLogSuccessTag, "LoggedIn", RemoteAddress(), email, user.Id);
+                    return Ok(sai);
+                }
             }
-            catch
-            {
-                //$ TODO: Log this exception somewhere?
-                return BadRequest("An error occurred while processing this request.");
-            }
+            await AuthenticationLog.LogAuthenticationEvent(authLogFailureTag, "Error", RemoteAddress(), email);
+            return BadRequest("An error occurred while processing this request.");
         }
 
-        private string GetJwtClaim(JwtSecurityToken jwt, string claimType)
+        private static string? GetJwtClaim(JwtSecurityToken jwt, string claimType)
         {
-            Claim c = jwt.Claims.FirstOrDefault(c => c.Type == claimType);
+            Claim? c = jwt.Claims.FirstOrDefault(c => c.Type == claimType);
+            if (c == null)
+            {
+                return null;
+            }
+            return c.Value;
+        }
+
+        private static string? GetJwtClaim(ClaimsPrincipal claims, string claimType)
+        {
+            Claim? c = claims.Claims.FirstOrDefault(c => c.Type == claimType);
             if (c == null)
             {
                 return null;
@@ -1096,10 +1127,10 @@ namespace FloodzillaWeb.Controllers
         }
 
         private async Task<CreateUserResult> CreateUserAsync(string email,
-                                                             string password,
+                                                             string? password,
                                                              string firstName,
                                                              string lastName,
-                                                             string phone,
+                                                             string? phone,
                                                              bool confirmEmail)
         {
             var user = new ApplicationUser() { Email = email, UserName = email, PhoneNumber = phone, EmailConfirmed = confirmEmail };
