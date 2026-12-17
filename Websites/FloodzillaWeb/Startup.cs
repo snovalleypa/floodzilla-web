@@ -11,11 +11,22 @@ using FloodzillaWeb.Data;
 using FloodzillaWeb.Models;
 using FzCommon;
 using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Protocols;
+
 
 namespace FloodzillaWeb
 {
     public class Startup
     {
+        const string APPLE_AUTH_WELL_KNOWN_ENDPOINT = "https://appleid.apple.com/.well-known/openid-configuration";
+        public static readonly ConfigurationManager<OpenIdConnectConfiguration>
+            AppleAuthProvider = new(APPLE_AUTH_WELL_KNOWN_ENDPOINT, new OpenIdConnectConfigurationRetriever());
+
+        const string GOOGLE_AUTH_WELL_KNOWN_ENDPOINT = "https://accounts.google.com/.well-known/openid-configuration";
+        public static readonly ConfigurationManager<OpenIdConnectConfiguration>
+            GoogleAuthProvider = new(GOOGLE_AUTH_WELL_KNOWN_ENDPOINT, new OpenIdConnectConfigurationRetriever());
+
         public Startup(IConfiguration configuration)
         {
             Configuration = configuration;

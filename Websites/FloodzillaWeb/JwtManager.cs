@@ -7,6 +7,8 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using FloodzillaWeb.Models;
 using FloodzillaWeb.Models.FzModels;
 using FzCommon;
+using System.IdentityModel.Tokens.Jwt;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 namespace FloodzillaWeb
 {
@@ -71,7 +73,20 @@ namespace FloodzillaWeb
 
         // custom header used to give the client a refreshed JWT
         public const string JwtTokenHeader = "X-fz-idToken";
-        
+
+        private static string[] _jwtValidAudiences = [];
+        public static string[] JwtValidAudiences
+        {
+            get
+            {
+                if (_jwtValidAudiences.Length == 0)
+                {
+                    _jwtValidAudiences = FzConfig.Config[FzConfig.Keys.JwtValidOAuthAudiences].Split(',');
+                }
+                return _jwtValidAudiences;
+            }
+        }
+
         public static async Task OnTokenValidated(TokenValidatedContext context)
         {
             // We don't want to put roles straight into the JWT because they can
@@ -158,10 +173,10 @@ namespace FloodzillaWeb
         {
             var key = System.Text.Encoding.ASCII.GetBytes(FzConfig.Config[FzConfig.Keys.JwtTokenKey]);
 
-            var claims = new List<Claim>() 
+            var claims = new List<Claim>()
             {
                 new Claim(JwtCustomClaims.RememberMe, rememberMe.ToString()),
-                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+                new Claim(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
                 new Claim(ClaimTypes.NameIdentifier, user.Id),
             };
             if (!String.IsNullOrEmpty(loginProvider))
@@ -176,6 +191,26 @@ namespace FloodzillaWeb
                 SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
             };
             return tokenDescriptor;
+        }
+
+        public static async Task<ClaimsPrincipal?> ValidateOidcToken(string token, OpenIdConnectConfiguration oidcConfig)
+        {
+            var validationParameters = new TokenValidationParameters
+            {
+                ValidateIssuer = true,
+                ValidIssuer = oidcConfig.Issuer,
+                ValidateIssuerSigningKey = true,
+                IssuerSigningKeys = oidcConfig.SigningKeys,
+                ValidateAudience = true,
+                ValidAudiences = JwtValidAudiences,
+                ValidateLifetime = true,
+            };
+            TokenValidationResult result = await new JwtSecurityTokenHandler { MapInboundClaims = false }.ValidateTokenAsync(token, validationParameters);
+            if (!result.IsValid)
+            {
+                throw new SecurityTokenValidationException("OIDC validation failed", result.Exception);
+            }
+            return new ClaimsPrincipal(result.ClaimsIdentity);
         }
 
         //$ TODO: for service separation, consider removing userManager
@@ -215,9 +250,9 @@ namespace FloodzillaWeb
                 IsAdmin = isAdmin,
                 HasPassword = hasPassword,
                 EmailVerified = user.EmailConfirmed,
-                PhoneVerified = user.PhoneNumberConfirmed       ,
+                PhoneVerified = user.PhoneNumberConfirmed,
             };
-            return sai;            
+            return sai;
         }
     }
 }

@@ -25,6 +25,7 @@ namespace FzCommon
             public const string GoogleInvisibleCaptchaSecretKey = "GoogleInvisibleCaptchaSecretKey";
             public const string GoogleMapsApiKey = "GoogleMapsApiKey";
             public const string JwtTokenKey = "JwtTokenKey";
+            public const string JwtValidOAuthAudiences = "JwtValidOAuthAudiences";
             public const string LocalSmtpHost = "LocalSmtpHost";
             public const string LocalSmtpPass = "LocalSmtpPass";
             public const string LocalSmtpUser = "LocalSmtpUser";
