@@ -408,6 +408,13 @@ namespace FloodzillaWeb.Controllers
             public string CaptchaToken { get; set; }
         }
 
+        public class UpdateAccountModel
+        {
+            public string FirstName { get; set; }
+            public string LastName { get; set; }
+            public string Email { get; set; }
+        }
+
         [HttpPost]
         [AllowAnonymous]
         public async Task<IActionResult> CreateAccount([FromBody] CreateAccountModel model)
@@ -886,11 +893,9 @@ namespace FloodzillaWeb.Controllers
             }
         }
 
-        // Only updates CreateAccountModel fields that aren't null.  Only handles
-        // FirstName, LastName, and Username.
         [HttpPost]
         [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
-        public async Task<IActionResult> UpdateAccount([FromBody] CreateAccountModel model)
+        public async Task<IActionResult> UpdateAccount([FromBody] UpdateAccountModel model)
         {
             try
             {
@@ -905,9 +910,9 @@ namespace FloodzillaWeb.Controllers
                         await _context.SaveChangesAsync();
                     }
 
-                    if (!String.IsNullOrEmpty(model.Username) && (model.Username != user.UserName))
+                    if (!String.IsNullOrEmpty(model.Email) && (model.Email != user.UserName))
                     {
-                        var result = await _userManager.SetUserNameAsync(user, model.Username);
+                        var result = await _userManager.SetUserNameAsync(user, model.Email);
                         if (!result.Succeeded)
                         {
                             if (result.Errors.Any(e => e.Code == "DuplicateUserName"))
@@ -916,7 +921,7 @@ namespace FloodzillaWeb.Controllers
                             }
                             return BadRequest("An error occurred while processing this request.");
                         }
-                        result = await _userManager.SetEmailAsync(user, model.Username);
+                        result = await _userManager.SetEmailAsync(user, model.Email);
                         if (!result.Succeeded)
                         {
                             if (result.Errors.Any(e => e.Code == "DuplicateUserName"))
@@ -926,8 +931,6 @@ namespace FloodzillaWeb.Controllers
                             return BadRequest("An error occurred while processing this request.");
                         }
                     }
-
-                    // NOTE: Ignore password changes here...
 
                     bool rememberMe = JwtManager.GetRememberMeClaim(User.Claims);
                     SessionAuthInfo sai = await JwtManager.CreateSessionAuthInfo(_userManager, _context, user, rememberMe, null);
