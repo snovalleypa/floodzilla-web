@@ -608,16 +608,25 @@ namespace FloodzillaWeb.Controllers
                     var result = await _userManager.ResetPasswordAsync(user, model.Code, model.NewPassword);
                     if (result.Succeeded)
                     {
-                        await AuthenticationLog.LogAuthenticationEvent("APIResetPassword:Success", "Success", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
+                        await AuthenticationLog.LogAuthenticationEvent("APIResetPassword:Success", "Success", RemoteAddress(), user.Email, user.Id);
                         return Ok(new { Success = true });
                     }
+                    else
+                    {
+                        // Look for some specific conditions to return specific errors for.
+                        if (result.Errors.Any(e => e.Code == "InvalidToken"))
+                        {
+                            await AuthenticationLog.LogAuthenticationEvent("APIResetPassword:Failure", "BadToken", RemoteAddress(), user.Email, user.Id);
+                            return Unauthorized("The token was invalid.");
+                        }
+                    }
                 }
-                await AuthenticationLog.LogAuthenticationEvent("APIResetPassword:Success", "Error", RemoteAddress(), GetUserEmail(), GetAspNetUserId());
+                await AuthenticationLog.LogAuthenticationEvent("APIResetPassword:Failure", "Error", RemoteAddress(), user?.Email, user?.Id);
                 return BadRequest("An error occurred while processing this request.");
             }
             catch (Exception e)
             {
-                await AuthenticationLog.LogAuthenticationEvent("APIResetPassword:Success", "Error", RemoteAddress(), GetUserEmail(), GetAspNetUserId(), e.ToString());
+                await AuthenticationLog.LogAuthenticationEvent("APIResetPassword:Failure", "Error", RemoteAddress(), null, model.UserId, e.ToString());
                 return BadRequest("An error occurred while processing this request.");
             }
         }
